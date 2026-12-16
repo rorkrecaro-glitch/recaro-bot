@@ -688,7 +688,7 @@ def build_ready_lines(items, existing_log=None, newly_ready_item=None, marked_at
             raise ValueError("marked_at must be timezone-aware")
         timestamp = now.astimezone(MSK).strftime("%d.%m.%Y %H:%M")
         existing_lines[int(newly_ready_item)] = (
-            f"[{int(newly_ready_item)}] изделие в заказе готово. — {timestamp} (МСК)"
+            f"[{int(newly_ready_item)}] изделие в заказе готово. — {timestamp}"
         )
 
     return [
