@@ -321,7 +321,11 @@ def retry_ready_item(deal_title, item_number):
     already_ready = item_number in ready_items
     if not already_ready:
         ready_items = sorted(set(ready_items + [item_number]))
-        update_fields = {FIELD_READY_LOG: build_ready_lines(ready_items)}
+        update_fields = {
+            FIELD_READY_LOG: build_ready_lines(
+                ready_items, deal.get(FIELD_READY_LOG), newly_ready_item=item_number
+            )
+        }
         if len(ready_items) == total_items:
             update_fields["STAGE_ID"] = BITRIX_STAGE_DONE
         update_deal(int(deal["ID"]), update_fields)
@@ -666,8 +670,31 @@ def extract_ready_items(log_text):
     return sorted({int(x) for x in found})
 
 
-def build_ready_lines(items):
-    return [f"[{i}] изделие в заказе готово." for i in sorted(items)]
+def build_ready_lines(items, existing_log=None, newly_ready_item=None, marked_at=None):
+    """Keep previous ready entries unchanged; timestamp only a newly marked item.
+
+    Legacy entries have no timestamp. Never manufacture historical timestamps or
+    replace timestamps when another item in the same deal is marked ready.
+    """
+    existing_lines = {}
+    for line in normalize_log(existing_log).splitlines():
+        match = re.search(r"\[(\d+)\]", line)
+        if match:
+            existing_lines.setdefault(int(match.group(1)), line.strip())
+
+    if newly_ready_item is not None:
+        now = marked_at if marked_at is not None else datetime.now(MSK)
+        if now.tzinfo is None:
+            raise ValueError("marked_at must be timezone-aware")
+        timestamp = now.astimezone(MSK).strftime("%d.%m.%Y %H:%M")
+        existing_lines[int(newly_ready_item)] = (
+            f"[{int(newly_ready_item)}] изделие в заказе готово. — {timestamp} (МСК)"
+        )
+
+    return [
+        existing_lines.get(i, f"[{i}] изделие в заказе готово.")
+        for i in sorted(set(items))
+    ]
 
 
 def clean_money_value(value):
@@ -1026,7 +1053,9 @@ def handle_ready_message(data):
         ready_items.append(item_number)
         ready_items = sorted(set(ready_items))
 
-        ready_lines = build_ready_lines(ready_items)
+        ready_lines = build_ready_lines(
+            ready_items, deal.get(FIELD_READY_LOG), newly_ready_item=item_number
+        )
 
         fields = {
             FIELD_READY_LOG: ready_lines
